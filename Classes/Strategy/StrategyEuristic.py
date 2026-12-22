@@ -135,7 +135,7 @@ class StrategyEuristic:
         
     def euristicPlaceCity(self, player):
         ownedColonies = player.ownedColonies # to upgrade in city
-        max = 0
+        max = -1 # a colony touching only the desert is worth 0
         choosenPlace = -1
         for colony in ownedColonies:
             if(self.placeValue(Board.Board().places[colony]) > max): # da verificare

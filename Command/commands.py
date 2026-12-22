@@ -285,7 +285,7 @@ class DiceProductionCommand:
             self.actions.append(SevenOnDicesCommand(self.game.currentTurnPlayer))
         else:
             for tile in Board.Board().tiles:
-                if tile.number == self.dice and tile != Board.Board().robberTile:
+                if tile.number == self.dice and tile.identificator != Board.Board().robberTile:
                     for p in tile.associatedPlaces:
                         if(Board.Board().places[p].owner != 0):
                             if(Board.Board().places[p].isColony):
@@ -719,8 +719,11 @@ class StealResourceCommand:
     def __post_init__(self):
         playersInTile = []
         for place in self.tile.associatedPlaces:
-            owner = self.player.game.players[Board.Board().places[place].owner-1]
-            if owner not in playersInTile and owner.id != 0 and owner != self.player and owner.resourceCount() > 0: 
+            ownerId = Board.Board().places[place].owner
+            if ownerId == 0: # empty place: nobody to steal from
+                continue
+            owner = self.player.game.players[ownerId-1]
+            if owner not in playersInTile and owner != self.player and owner.resourceCount() > 0: 
                 playersInTile.append(owner)
         if len(playersInTile) > 0:
             self.chosenPlayer = playersInTile[random.randint(0,len(playersInTile)-1)]
@@ -795,6 +798,7 @@ class UseKnightCommand:
                 self.previousLastRobberUserId = p.id
 
     def execute(self):
+        self.player.turnCardUsed = True
         self.player.unusedKnights -= 1
         self.player.usedKnights += 1
         self.actions.append(UseRobberCommand(self.player, self.tilePosition))
@@ -807,6 +811,7 @@ class UseKnightCommand:
     def undo(self):
         for action in reversed(self.actions):
             action.undo()
+        self.player.turnCardUsed = False
         self.player.unusedKnights += 1
         self.player.usedKnights -= 1
 
@@ -817,6 +822,7 @@ class UseKnightCommand:
             self.player.lastRobberUser = False
 
     def redo(self):
+        self.player.turnCardUsed = True
         self.player.unusedKnights -= 1
         self.player.usedKnights += 1
         for action in self.actions:
@@ -865,6 +871,7 @@ class UseMonopolyCardCommand:
     actions: list() = field(default_factory = list)
 
     def execute(self):
+        self.player.turnCardUsed = True
         self.player.monopolyCard -= 1
         for p in self.player.game.players:
             if p != self.player:
@@ -875,10 +882,12 @@ class UseMonopolyCardCommand:
             action.execute()
 
     def undo(self):
+        self.player.turnCardUsed = False
         self.player.monopolyCard += 1
         for action in self.actions:
             action.undo()
     def redo(self):
+        self.player.turnCardUsed = True
         self.player.monopolyCard -= 1
         for action in self.actions:
             action.redo()
@@ -895,28 +904,31 @@ class UseRoadBuildingCardCommand:
     actions: list() = field(default_factory = list)
 
     def execute(self):
+        self.player.turnCardUsed = True
         self.player.roadBuildingCard -= 1
-        e1 = self.edge
+        self.executeAndStore(PlaceFreeStreetCommand(self.player, self.edge))
 
-        if e1 is not None:
-            self.actions.append(PlaceFreeStreetCommand(self.player, e1))
-        
-        self.actions[0].execute()
-        e2 = self.player.strategy.chooseParameters(PlaceFreeStreetCommand, self.player)
+        # The second street is chosen after placing the first one, which changes the possible positions
+        if self.player.nStreets < 15 and len(self.player.calculatePossibleStreets()) > 0:
+            _, secondEdge, _ = self.player.strategy.chooseParameters(PlaceFreeStreetCommand, self.player)
+            self.executeAndStore(PlaceFreeStreetCommand(self.player, secondEdge))
+        self.executeAndStore(CheckLongestStreetCommand(self.player.game))
 
-        if e2 is not None:
-            self.actions.append(PlaceFreeStreetCommand(self.player, e1))
-        self.actions[1].execute()
-        
+    def executeAndStore(self, action):
+        action.execute()
+        self.actions.append(action)
+
     def undo(self):
+        self.player.turnCardUsed = False
         self.player.roadBuildingCard += 1
-        for action in self.actions:
+        for action in reversed(self.actions):
             action.undo()
 
-    # def redo(self):
-    #     self.player.roadBuildingCard += 1
-    #     for action in self.actions:
-    #         action.redo()
+    def redo(self):
+        self.player.turnCardUsed = True
+        self.player.roadBuildingCard -= 1
+        for action in self.actions:
+            action.redo()
 
     def __repr__(self) -> str:
         s = f'{self.__class__.__name__}'
@@ -931,16 +943,19 @@ class UseYearOfPlentyCardCommand:
     actions: list[Action] = field(default_factory=list)
 
     def execute(self):
+        self.player.turnCardUsed = True
         self.player.yearOfPlentyCard -= 1
         self.actions.append(BankGiveResourceCommand(self.player, self.resources[0]))
         self.actions.append(BankGiveResourceCommand(self.player, self.resources[1]))
         for action in self.actions:
             action.execute()
     def undo(self):
+        self.player.turnCardUsed = False
         self.player.yearOfPlentyCard += 1
         for action in reversed(self.actions):
             action.undo()
     def redo(self):
+        self.player.turnCardUsed = True
         self.player.yearOfPlentyCard -= 1
         for action in self.actions:
             action.redo()
@@ -949,6 +964,3 @@ class UseYearOfPlentyCardCommand:
         for action in self.actions:
             s+=f'\n\t{action}'
         return s
-
-def cardCommands():
-    return [UseMonopolyCardCommand, UseKnightCommand, UseYearOfPlentyCardCommand, UseRoadBuildingCardCommand]
