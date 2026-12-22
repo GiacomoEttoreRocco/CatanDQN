@@ -3,7 +3,6 @@ from Classes.MoveTypes import *
 from Classes.Strategy.StrategyEuristic import StrategyEuristic
 from Classes.staticUtilities import *
 from Command import commands, controller
-from RL.DQGNN import DQGNNagent
 import random
 
 from RL.DQRGCN import DQRGCNagent
@@ -36,7 +35,7 @@ class ReinforcementLearningStrategyRgcn(StrategyEuristic):
             idActions = player.availableTurnActionsId()
             if(len(idActions) == 1 and idActions[0] == 0):
                 return commands.PassTurnCommand, None, True
-            bestMove = self.macroDQN.step(graph, glob, player.availableTurnActionsId()) 
+            bestMove = self.macroDQN.step((graph, glob), player.availableTurnActionsId(), player.id)
             # print("Best move RL, riga 36 RLStrategy: index: ", bestMove, "Move: ", idToCommand(bestMove))
             # print(" -> ", bestMove[0][0], " move: ", idToCommand(bestMove[0][0]))
         return self.chooseParameters(idToCommand(bestMove), player) # bestAction, thingsNeeded, onlyPassTurn

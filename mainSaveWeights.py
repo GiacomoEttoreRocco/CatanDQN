@@ -1,27 +1,21 @@
-from matplotlib import pyplot as plt
-import pygame
+import os
 import Classes as c
-import pandas as pd
-import numpy as np
-import csv
 from Classes.Strategy.RLStrategyFFhier import ReinforcementLearningStrategyFfHier
 from Classes.Strategy.RLStrategyGNN import ReinforcementLearningStrategyGnn
 from Classes.Strategy.RLStrategyFF import ReinforcementLearningStrategyFf
-import time
 from Classes.Strategy.RLStrategyGNNhier import ReinforcementLearningStrategyGnnHier
 from Classes.Strategy.EurPlayer import EuristicPlayer
 from Classes.Strategy.RLStrategyRGCN import ReinforcementLearningStrategyRgcn
 from Classes.Strategy.RLStrategyRGCNhier import ReinforcementLearningStrategyRgcnHier
 from Classes.Strategy.RanPlayer import RandomPlayer
-from Classes.Strategy.StrategyRandom import StrategyRandom
-from Classes.staticUtilities import plotCsvColumns, plotCsvColumnsWithHeaders, plotWinners2, saveInCsv
+from Classes.staticUtilities import saveInCsv
 
-def writeOnCsv(i, winners):
-    with open('results.csv', 'a') as f:
-        writer = csv.writer(f)
-        writer.writerow([i, *winners])
+def createFolders(nameOfTheFolder):
+    os.makedirs("csvFolder/"+nameOfTheFolder, exist_ok=True)
+    os.makedirs("Weights/"+nameOfTheFolder, exist_ok=True)
 
 def trainAndSaveWeights(outFor, inFor, agent1, agent2, nameOfTheFolder):
+    createFolders(nameOfTheFolder)
     strategies = [agent1, agent2] #, rEuristic]
     withGraphics = False # True    
     idEpisode = 0
@@ -53,12 +47,14 @@ def trainAndSaveWeights(outFor, inFor, agent1, agent2, nameOfTheFolder):
         gameCtrl.resetAndResetStrategies(strategies)
 
 
-def selfTrainAndSaveWeights(outFor, inFor, agent1, nameOfTheFolder):
+def selfTrainAndSaveWeights(outFor, inFor, agent1, initialWeights, nameOfTheFolder):
+    createFolders(nameOfTheFolder)
     strategies = [agent1, agent1] 
     withGraphics = False # True    
     idEpisode = 0
     gameCtrl = c.GameController.GameController(playerStrategies = strategies, idEpisode = idEpisode, withGraphics=withGraphics, speed=True)
     for seed in range(0, outFor):
+        agent1.loadWeights(initialWeights) # at every seed, because agent1 is reset at the end of the previous one
         winrates = [0,0]
         print("\nStarting. Eps should be 1: ", agent1.getEps(), "\n") 
         saveInCsv([strategies[0].name(), strategies[1].name()], "csvFolder/"+nameOfTheFolder+"/results"+str(seed)+".csv")
@@ -86,6 +82,7 @@ def selfTrainAndSaveWeights(outFor, inFor, agent1, nameOfTheFolder):
 
 
 def randomAndEuristic(outFor, inFor, agent1, agent2, nameOfTheFolder):
+    createFolders(nameOfTheFolder)
     strategies = [agent1, agent2] #, rEuristic]
     withGraphics = False # True    
     idEpisode = 0
@@ -112,6 +109,8 @@ if __name__ == '__main__':
     outFor = 3 # SETTA ANCHE L'INIZIO, FACCIAMO SOLO CONTRO I RANDOM
     inFor = 3000
 
+    # trainAndSaveWeights(outFor, inFor, ReinforcementLearningStrategyFfHier(1), RandomPlayer(), "HierFF")
+
     # trainAndSaveWeights(outFor, inFor, ReinforcementLearningStrategyRgcnHier(1), RandomPlayer(), "HierRGCN_sub")
     
     # trainAndSaveWeights(outFor, inFor, ReinforcementLearningStrategyGnnHier(1), RandomPlayer(), "HierGnn")
@@ -128,10 +127,7 @@ if __name__ == '__main__':
     # trainAndSaveWeights(outFor, inFor, ReinforcementLearningStrategyFfHier(1), RandomPlayer(), "longTrainFF")
     # trainAndSaveWeights(outFor, inFor, ReinforcementLearningStrategyGnnHier(1), RandomPlayer(), "longTrainGnn")
 
-    agent1 = ReinforcementLearningStrategyFfHier(1)
-
-    agent1.loadWeights("Weights/HierFF/weights0-4000")
-
-    selfTrainAndSaveWeights(outFor, inFor, agent1, "selfHFF_sub")
+    # It starts from the weights of HierFF, which must be trained first
+    selfTrainAndSaveWeights(outFor, inFor, ReinforcementLearningStrategyFfHier(1), "Weights/HierFF/weights0-4000", "selfHFF_sub")
 
 

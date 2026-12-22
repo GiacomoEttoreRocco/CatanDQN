@@ -3,7 +3,7 @@ import numpy as np
 import Classes.CatanGraph as CatanGraph
 import torch
 
-from torch_geometric.data import Data, Batch
+from torch_geometric.data import Data
 
 dictCsvResources = {None: 0, "desert": 0, "crop": 1, "iron": 2, "wood": 3, "clay": 4, "sheep": 5}
 dictCsvHarbor = {"" : 0, "3:1" : 1, "2:1 crop" : 2, "2:1 iron" : 3, "2:1 wood" : 4, "2:1 clay" : 5, "2:1 sheep" : 6} 
@@ -18,6 +18,8 @@ class Board:
         13, 14, 23, 15, 25, 17, 27, 18, 19, 29, 20, 21, 31, 22, 23, 33, 24, 25,
         35, 26, 37, 28, 29, 38, 30, 31, 40, 32, 33, 42, 34, 35, 44, 36, 37, 46,
         39, 40, 41, 42, 49, 43, 44, 51, 45, 46, 53, 47, 48, 49, 50, 51, 52, 53]])
+    # In the graph every street is present in both directions, so that both its ends receive messages
+    graphEdgeIndex = torch.cat([hardEdgeIndex, hardEdgeIndex.flip(0)], dim=1)
     
     def __new__(cls):# doPlacement=True):
         if cls.instance is None: 
@@ -175,7 +177,6 @@ class Board:
                     underRobber3.append(0)
                 dice_3.append(dices[2])
         tensor = torch.Tensor([ownedType, resource_1, dice_1, underRobber1, resource_2, dice_2, underRobber2, resource_3, dice_3, underRobber3, harbor])
-        # print("Riga 285 board: ", tensor)
         return tensor.t()
 
     def _edgesToTensor(cls, playerInTurn):
@@ -191,7 +192,7 @@ class Board:
         return tensor
     
     def boardStateGraph(cls, player):
-        return Batch.from_data_list([Data(x=cls.placesStateTensor(player), edge_index= cls.hardEdgeIndex, edge_attr= cls._edgesToTensor(player)).to(cls.device)])
+        return Data(x=cls.placesStateTensor(player), edge_index=cls.graphEdgeIndex, edge_attr=cls._edgesToTensor(player).repeat(2)).to(cls.device)
             
     def boardStateTensor(cls, player):
         places_state_tensor = cls.placesStateTensor(player).flatten()

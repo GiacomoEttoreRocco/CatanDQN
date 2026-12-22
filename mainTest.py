@@ -46,19 +46,15 @@ a1 = HFF_sub
 
 for a2 in allAgents:
     strategies = [a1, a2] 
-    counterA1 = 0
-    counterA2 = 0
+    counters = {1: 0, 2: 0, 0: 0} # wins of a1, wins of a2, games without a winner
 
     gameCtrl = c.GameController.GameController(playerStrategies = strategies, idEpisode = 0, withGraphics=withGraphics, speed=True)
     for i in range(0,5):
         gameCtrl.reset() 
         res = gameCtrl.playTurnamentGame()
-        # print(res[0])
-        if(res[0] == a1.name()):
-            counterA1 += 1
-        else: counterA2 += 1
+        counters[res[0]] += 1
 
-    print(a1.name(), "-", a2.name(), ": ", counterA1, " ", counterA2)
+    print(a1.name(), "-", a2.name(), ": ", counters[1], " ", counters[2], " without a winner: ", counters[0])
 
 
 

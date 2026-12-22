@@ -215,26 +215,10 @@ class StrategyEuristic:
         #         return bestTile.identificator
         return bestTile.identificator
 
-    def euristicPlayCard(self, player):
-        if player.unusedKnights > 0:
-            return self.euristicPlayKnight(player)
-        if player.monopolyCard > 0:
-            return self.euristicMonopoly(player)
-        if player.roadBuildingCard > 0:
-            return self.euristicRoadBuildingCard(player)
-        if player.yearOfPlenty > 0:
-            return self.euristicYearOfPlenty(player)
-
     def euristicPlaceStreet(self, player):
         availableStreets = player.calculatePossibleStreets()
         # print(availableStreets)
         # print(player.calculatePossibleStreetsId())
-        if(len(availableStreets) != 0):
-            return random.choice(availableStreets) 
-        return None
-    
-    def euristicPlaceFreeStreet(self, player):
-        availableStreets = player.calculatePossibleStreets()
         if(len(availableStreets) != 0):
             return random.choice(availableStreets) 
         return None
