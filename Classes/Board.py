@@ -59,13 +59,21 @@ class Board:
         return True
 
     def chooseTileHarbor(cls):
+        # Some orders of the edges leave no room for all the harbors: in that case try another one
+        while(not cls.placeHarbors(cls)):
+            for place in cls.places:
+                place.harbor = ""
+            cls.EdgesOnTheSea = np.random.permutation(cls.EdgesOnTheSea)
+
+    def placeHarbors(cls):
         i = 0
         for edge in cls.EdgesOnTheSea:
-            if(cls.availableForHarbor(cls, edge) and i < len(cls.harbors)):
+            if(i < len(cls.harbors) and cls.availableForHarbor(cls, edge)):
                 harbor = cls.harbors[i]
                 cls.places[edge[0]].harbor = harbor
                 cls.places[edge[1]].harbor = harbor
                 i += 1
+        return i == len(cls.harbors)
 
     def tilesPlacement(cls):
         number_index = 0
@@ -94,120 +102,19 @@ class Board:
             s = s + "Place: "+ str(p) + "\n"
         return s
 
+    # The desert is skipped here as in touchedResourses, so that resources, dices and robber refer to the same tile
+    def producingTiles(cls, place):
+        return [cls.tiles[id] for id in CatanGraph.placeTiles[place.id] if cls.tiles[id].resource != "desert"]
+
     def dicesOfPlace(cls, place):
-        numbers = []
-        for tile in cls.tiles:
-            if place.id in CatanGraph.tilePlaces[tile.identificator]:
-                numbers.append(tile.number)
-        if(len(numbers) < 1):
-            return [0, 0, 0]
-        elif(len(numbers) < 2):
-            numbers.append(0)
-            numbers.append(0)
-        elif(len(numbers) < 3):
-            numbers.append(0)
-        return numbers
+        numbers = [tile.number for tile in cls.producingTiles(place)]
+        return numbers + [0] * (3 - len(numbers))
 
-    def placesOnRobber(cls):
-        return CatanGraph.tilePlaces[cls.robberTile]
-    
     def idTileBlocked(cls, place):
-        id = 1
-        for tile in CatanGraph.placeTiles[place.id]:
-            if(tile == cls.robberTile):
-                return id
-            else:
-                id += 1
+        for position, tile in enumerate(cls.producingTiles(place)):
+            if(tile.identificator == cls.robberTile):
+                return position + 1
         return 0
-
-    def placesToDict(cls, playerInTurn):
-        data={'is_owned_place': [], 'type':[], 'resource_1':[],'dice_1':[],'resource_2':[],'dice_2':[],'resource_3':[],'dice_3':[], 'harbor':[]} #, 'robber_tile':[]}
-    
-        for p in cls.places:
-            resourceBlockedId = cls.idTileBlocked(p)  
-            data['is_owned_place'].append(p.ownedByThisPlayer(playerInTurn))
-            data['type'].append(p.placeType()) 
-            dices = cls.dicesOfPlace(p)
-
-            if(len(p.touchedResourses) < 1):
-                data['resource_1'].append(dictCsvResources[None])
-                data['dice_1'].append(0) 
-            else:
-                if(resourceBlockedId != 0):
-                    data['resource_1'].append(dictCsvResources[p.touchedResourses[0]])
-                else:
-                    data['resource_1'].append(dictCsvResources[None])
-                data['dice_1'].append(dices[0])
-
-            if(len(p.touchedResourses) < 2):
-                data['resource_2'].append(dictCsvResources[None])
-                data['dice_2'].append(0) 
-            else:
-                if(resourceBlockedId != 1):
-                    data['resource_2'].append(dictCsvResources[p.touchedResourses[1]])
-                else:
-                    data['resource_2'].append(dictCsvResources[None])
-                data['dice_2'].append(dices[1])
-
-            if(len(p.touchedResourses) < 3):
-                data['resource_3'].append(dictCsvResources[None])
-                data['dice_3'].append(0)  
-            else:
-                if(resourceBlockedId != 2):
-                    data['resource_3'].append(dictCsvResources[p.touchedResourses[2]])
-                else:
-                    data['resource_3'].append(dictCsvResources[None])
-                data['dice_3'].append(dices[2])
-            data['harbor'].append(dictCsvHarbor[p.harbor])
-        return data
-
-    def placesToTensor(cls, playerInTurn):
-        is_owned_place = []
-        place_type = []
-        resource_1 = []
-        dice_1 = []
-        resource_2 = []
-        dice_2 = []
-        resource_3 = []
-        dice_3 = []
-        harbor = []
-        for p in cls.places:
-            resourceBlockedId = cls.idTileBlocked(p)  
-            is_owned_place.append(p.ownedByThisPlayer(playerInTurn))
-            place_type.append(p.placeType()) 
-            dices = cls.dicesOfPlace(p)
-            if len(p.touchedResourses) < 1:
-                resource_1.append(dictCsvResources[None])
-                dice_1.append(0) 
-            else:
-                if resourceBlockedId != 0:
-                    resource_1.append(dictCsvResources[p.touchedResourses[0]])
-                else:
-                    resource_1.append(dictCsvResources[None])
-                dice_1.append(dices[0])
-
-            if len(p.touchedResourses) < 2:
-                resource_2.append(dictCsvResources[None])
-                dice_2.append(0) 
-            else:
-                if resourceBlockedId != 1:
-                    resource_2.append(dictCsvResources[p.touchedResourses[1]])
-                else:
-                    resource_2.append(dictCsvResources[None])
-                dice_2.append(dices[1])
-
-            if len(p.touchedResourses) < 3:
-                resource_3.append(dictCsvResources[None])
-                dice_3.append(0)  
-            else:
-                if resourceBlockedId != 2:
-                    resource_3.append(dictCsvResources[p.touchedResourses[2]])
-                else:
-                    resource_3.append(dictCsvResources[None])
-                dice_3.append(dices[2])
-            harbor.append(dictCsvHarbor[p.harbor])
-        tensor = torch.Tensor([is_owned_place, place_type, resource_1, dice_1, resource_2, dice_2, resource_3, dice_3, harbor])
-        return tensor.t()
 
     def placesStateTensor(cls, playerInTurn):
         ownedType = []
@@ -271,17 +178,6 @@ class Board:
         # print("Riga 285 board: ", tensor)
         return tensor.t()
 
-    def _edgesToDict(cls, playerInTurn):
-        data={'is_owned_edge': []}
-        for edge in cls.edges.keys():
-            if cls.edges[edge] == playerInTurn.id:
-                data['is_owned_edge'].append(1)
-            elif cls.edges[edge] == 0:
-                data['is_owned_edge'].append(-1)
-            else:
-                data['is_owned_edge'].append(0)
-        return data
-    
     def _edgesToTensor(cls, playerInTurn):
         is_owned_edge = []
         for edge, owner in cls.edges.items():

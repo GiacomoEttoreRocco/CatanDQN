@@ -5,9 +5,7 @@ import Command.commands as commands
 import Command.controller as controller
 import Classes.Bank as Bank
 import Classes.Board as Board
-# from Classes.PlayerTypes import PlayerTypes
 import random
-import AI.Gnn as Gnn
 import torch
 
 class Player: 
@@ -52,19 +50,6 @@ class Player:
     def __le__(self, other):
         return self.id <= other.id
         
-    # def humanChooseAction(self, actions):
-    #     print("Mosse disponibili: ")
-    #     for i, action in enumerate(actions):
-    #         print("action ", i, ": ", action)
-    #     if len(actions) == 1:     #Only possible action is passTurn
-    #         toDo = 0
-    #         print("Automatically passing turn...")
-    #     else:
-    #         toDo = int(input("Insert the index of the action you want to do: "))
-    #         while(toDo >= len(actions)):
-    #             toDo = int(input("Index too large. Try again: "))
-    #     return actions[toDo][0], actions[toDo][1]
-
     def reset(self):
         self.ownedColonies = []
         self.ownedStreets = []
@@ -89,52 +74,6 @@ class Player:
         self.resources = {"wood" : 0, "clay" : 0, "crop": 0, "sheep": 0, "iron": 0}
         self.ownedHarbors = []
 
-    def printStats(self):
-        print("ID:  ", self.id," ", self.resources, ".",
-            "\nIt has :" ,self.victoryPoints, " points. \
-             \nNumber of cities: ", self.nCities, \
-            "\nNumber of colonies: ", self.nColonies, \
-            "\nNumber of streets: ", self.nStreets, \
-            "\nNumber of used knights: ", self.usedKnights, \
-            "\nNumber of unused knights: ", self.unusedKnights, \
-            "\nNumber of just bought knights: ", self.justBoughtKnights, \
-            "\nNumber of VP card: ", self.victoryPointsCards, \
-            "\nBank resources:", Bank.Bank().resources,
-            "\nOwned colonies: ", self.ownedColonies,
-            "\nOwned cities: ", self.ownedCities,
-            "\nOwned streets: ", self.ownedStreets,
-            "\nCONTROLLER OF THE LARGEST ARMY:  ", self.game.largestArmyPlayer.id,
-            "\nCONTROLLER OF THE LONGEST STREET:  ", self.game.longestStreetOwner.id, " of length: ", self.game.longestStreetLength)
-
-    def printResources(self):
-         print("Print resources of player:  ", self.id," ", self.resources, "\n")
-
-    def availableActions(self, turnCardUsed):
-        availableActions = [commands.PassTurnCommand]
-        if(availableResourcesForDevCard(self.resources) and len(Board.Board().deck) > 0):
-            availableActions.append(commands.BuyDevCardCommand)
-        if(availableResourcesForStreet(self.resources) and self.nStreets < 15 and len(self.calculatePossibleStreets()) > 0): 
-            availableActions.append(commands.PlaceStreetCommand)
-        if(availableResourcesForColony(self.resources) and self.nColonies < 5 and len(self.calculatePossibleColonies()) > 0):
-            availableActions.append(commands.PlaceColonyCommand)
-        if(availableResourcesForCity(self.resources) and self.nCities < 4 and len(self.calculatePossibleCities()) > 0):
-            availableActions.append(commands.PlaceCityCommand)
-        canTrade = False
-        for resource in self.resources.keys():
-            if(Bank.Bank().resourceToAsk(self, resource) <= self.resources[resource]):
-                canTrade = True
-        if(canTrade):
-                availableActions.append(commands.TradeBankCommand)
-        if(self.unusedKnights >= 1 and not turnCardUsed):
-            availableActions.append(commands.UseKnightCommand)    
-        if(self.monopolyCard >= 1 and not turnCardUsed):
-            availableActions.append(commands.UseMonopolyCardCommand)
-        if(self.roadBuildingCard >= 1 and not turnCardUsed and self.nStreets < 14 and len(self.calculatePossibleStreets()) >= 2):
-            availableActions.append(commands.UseRoadBuildingCardCommand)
-        if(self.yearOfPlentyCard >= 1 and not turnCardUsed):
-            availableActions.append(commands.UseYearOfPlentyCardCommand)
-        return availableActions
-    
     def availableTurnActionsId(self):
         availableActions = [TurnMoveTypes.PassTurn.value] 
         if(availableResourcesForDevCard(self.resources) and len(Board.Board().deck) > 0):
@@ -145,12 +84,8 @@ class Player:
             availableActions.append(TurnMoveTypes.PlaceColony.value) 
         if(availableResourcesForCity(self.resources) and self.nCities < 4 and len(self.calculatePossibleCities()) > 0):
             availableActions.append(TurnMoveTypes.PlaceCity.value)
-        canTrade = False
-        for resource in self.resources.keys():
-            if(Bank.Bank().resourceToAsk(self, resource) <= self.resources[resource]):
-                canTrade = True
-        if(canTrade):
-                availableActions.append(TurnMoveTypes.TradeBank.value) 
+        if(len(self.calculatePossibleTrades()) > 0):
+            availableActions.append(TurnMoveTypes.TradeBank.value) 
         if(self.unusedKnights >= 1 and not self.turnCardUsed):
             availableActions.append(TurnMoveTypes.UseKnight.value)
         if(self.monopolyCard >= 1 and not self.turnCardUsed):
@@ -244,7 +179,7 @@ class Player:
             if(self.resources[resource] >= Bank.Bank().resourceToAsk(self, resource)):
                 # print("Riga 246 player: ", self.resources[resource], ">=", Bank.Bank().resourceToAsk(self, resource))
                 for resourceToTake in self.resources.keys():
-                    if(resourceToTake != resource):
+                    if(resourceToTake != resource and Bank.Bank().resources[resourceToTake] > 0):
                         possibleTrades.append((resourceToTake, resource))
         # print("########################################")
         # print(possibleTrades)
@@ -280,61 +215,22 @@ class Player:
     def victoryPointsModification(self, points):
         self._victoryPoints += points
 
-    def isLeaf(self, place): #  Per il Jack del futuro: non è errato, richiede un po' di ragionamento
-        streetCounter = 0
-        for street in self.ownedStreets:
-            if(place in street):
-                streetCounter+=1
-        if(streetCounter == 1):
-            return True
-        return False
-    
-    def isTriple(self, place):
-        streetCounter = 0
-        for street in self.ownedStreets:
-            if(place in street):
-                streetCounter+=1
-        if(streetCounter == 3):
-            return True
-    
-    def findStartingPoints(self):
-        startingPoints = []
-        for edge in self.ownedStreets:
-            p1, p2 = edge
-            if (self.isLeaf(p1) or self.isTriple(p1)) and p1 not in startingPoints:
-                startingPoints.append(p1)
-            if (self.isLeaf(p2) or self.isTriple(p2)) and p2 not in startingPoints:
-                startingPoints.append(p2)
-        return startingPoints
-    
-    def pathStartingFrom(self, place, path):
-        maxLength = len(path)
-        longestPath = path.copy()
-        length = 0
-        for edge in self.ownedStreets:
-            p1, p2 = edge
-            if(place in edge and (edge not in path)):
-                newPath = path.copy()
-                if(p1 == place):
-                    newPath.append(edge)
-                    newPath, length = self.pathStartingFrom(p2, newPath)
-                elif(p2 == place):
-                    newPath.append(edge)
-                    newPath, length = self.pathStartingFrom(p1, newPath)
-                if(length > maxLength):
-                    maxLength = length
-                    longestPath = newPath.copy()
-        return longestPath, len(longestPath)
-
     def longestStreet(self):
-        leaves = self.findStartingPoints()
-        # print("Riga 342 player, player id ", self.id, "number of owned streets: ", len(self.ownedStreets))
-        maxLength = 0
-        for leaf in leaves:
-            longestPath, length = self.pathStartingFrom(leaf, [])
-            if(length > maxLength):
-                maxLength = length
-        # print("Riga 355 player ", self.id, "longestPath: ", longestPath, "Lunghezza: ", maxLength)
-        return maxLength
+        # An opponent's colony or city can end a street but not be crossed by it
+        adjacentStreets = {}
+        for edge in self.ownedStreets:
+            p1, p2 = edge
+            adjacentStreets.setdefault(p1, []).append((p2, edge))
+            adjacentStreets.setdefault(p2, []).append((p1, edge))
 
+        def longestFrom(place, usedEdges):
+            longest = 0
+            for nextPlace, edge in adjacentStreets[place]:
+                if(edge not in usedEdges):
+                    length = 1
+                    if(Board.Board().places[nextPlace].owner in (0, self.id)):
+                        length += longestFrom(nextPlace, usedEdges | {edge})
+                    longest = max(longest, length)
+            return longest
 
+        return max((longestFrom(place, frozenset()) for place in adjacentStreets), default=0)
