@@ -33,7 +33,6 @@ class Player:
         self.yearOfPlentyCard = 0
         self.justBoughtYearOfPlentyCard = 0
         self.turnCardUsed = False
-        self.lastRobberUser = False
         self.resources = {"wood" : 0, "clay" : 0, "crop": 0, "sheep": 0, "iron": 0}
         self.ownedHarbors = []
         # for RL stuff
@@ -70,7 +69,6 @@ class Player:
         self.yearOfPlentyCard = 0
         self.justBoughtYearOfPlentyCard = 0
         self.turnCardUsed = False
-        self.lastRobberUser = False
         self.resources = {"wood" : 0, "clay" : 0, "crop": 0, "sheep": 0, "iron": 0}
         self.ownedHarbors = []
 
