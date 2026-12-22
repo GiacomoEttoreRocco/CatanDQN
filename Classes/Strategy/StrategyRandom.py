@@ -150,23 +150,7 @@ class StrategyRandom:
         bestTile = random.choice(Board.Board().tiles)
         return bestTile.identificator
 
-    def randomicPlayCard(self, player):
-        if player.unusedKnights > 0:
-            return self.randomicPlayKnight(player)
-        if player.monopolyCard > 0:
-            return self.randomicMonopoly(player)
-        if player.roadBuildingCard > 0:
-            return self.randomicRoadBuildingCard(player)
-        if player.yearOfPlenty > 0:
-            return self.randomicYearOfPlenty(player)
-
     def randomicPlaceStreet(self, player):
-        availableStreets = player.calculatePossibleStreets()
-        if(len(availableStreets) != 0):
-            return random.choice(availableStreets)
-        return None
-    
-    def randomicPlaceFreeStreet(self, player):
         availableStreets = player.calculatePossibleStreets()
         if(len(availableStreets) != 0):
             return random.choice(availableStreets)

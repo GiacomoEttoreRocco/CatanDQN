@@ -6,16 +6,15 @@ from Command import commands, controller
 from RL.DQGNN import DQGNNagent
 import random
 
-from RL.L2_DQGNN import L2DQGNNagent
 
 class ReinforcementLearningStrategyGnnHier(StrategyEuristic):
     def __init__(self, eps): # diventerà un singleton
         self.macroDQN = DQGNNagent(11, 10, eps) # macro rete decisionale
 
-        self.streetDQN = L2DQGNNagent("street", 11, 72, eps)
-        self.colonyDQN = L2DQGNNagent("colonies", 11, 54, eps)
+        self.streetDQN = DQGNNagent(11, 72, eps)
+        self.colonyDQN = DQGNNagent(11, 54, eps)
 
-        self.tradeDQN = L2DQGNNagent("trades", 11, 20, eps)
+        self.tradeDQN = DQGNNagent(11, 20, eps)
 
     def name(self):
         return "RL-GNN-HIER"
@@ -43,7 +42,7 @@ class ReinforcementLearningStrategyGnnHier(StrategyEuristic):
             idActions = player.availableTurnActionsId()
             if(len(idActions) == 1 and idActions[0] == 0):
                 return commands.PassTurnCommand, None, True
-            bestMove = self.macroDQN.step(graph, glob, player.availableTurnActionsId()) 
+            bestMove = self.macroDQN.step((graph, glob), player.availableTurnActionsId(), player.id)
         return self.chooseParameters(idToCommand(bestMove), player) # bestAction, thingsNeeded, onlyPassTurn
     
     def chooseParameters(self, action, player): # il vecchio evaluate
@@ -119,7 +118,7 @@ class ReinforcementLearningStrategyGnnHier(StrategyEuristic):
 
         graph = Board.Board().boardStateGraph(player)
         glob = player.globalStateTensor()
-        bestStreet = self.streetDQN.step(graph, glob, availableStreetsId)
+        bestStreet = self.streetDQN.step((graph, glob), availableStreetsId, player.id)
         # print(bestStreet)
         return list(Board.Board().edges.keys())[bestStreet]
     
@@ -128,7 +127,7 @@ class ReinforcementLearningStrategyGnnHier(StrategyEuristic):
 
         graph = Board.Board().boardStateGraph(player)
         glob = player.globalStateTensor()
-        bestStreet = self.streetDQN.step(graph, glob, availableStreetsId)
+        bestStreet = self.streetDQN.step((graph, glob), availableStreetsId, player.id)
         return list(Board.Board().edges.keys())[bestStreet]
     
     def DQNPlaceColony(self, player):
@@ -137,7 +136,7 @@ class ReinforcementLearningStrategyGnnHier(StrategyEuristic):
 
         graph = Board.Board().boardStateGraph(player)
         glob = player.globalStateTensor()
-        choosenColony = self.colonyDQN.step(graph, glob, possibleColoniesId)
+        choosenColony = self.colonyDQN.step((graph, glob), possibleColoniesId, player.id)
         # print(choosenColony)
         return Board.Board().places[choosenColony]
     
@@ -146,7 +145,7 @@ class ReinforcementLearningStrategyGnnHier(StrategyEuristic):
         possibleColoniesId = [Board.Board().places.index(place) for place in player.calculatePossibleInitialColonies()]
         graph = Board.Board().boardStateGraph(player)
         glob = player.globalStateTensor()
-        choosenColony = self.colonyDQN.step(graph, glob, possibleColoniesId)
+        choosenColony = self.colonyDQN.step((graph, glob), possibleColoniesId, player.id)
         # print(choosenColony)
         return Board.Board().places[choosenColony]
     
@@ -160,7 +159,7 @@ class ReinforcementLearningStrategyGnnHier(StrategyEuristic):
         graph = Board.Board().boardStateGraph(player)
         glob = player.globalStateTensor()
 
-        choosenTrade = self.tradeDQN.step(graph, glob, tradesIds)
+        choosenTrade = self.tradeDQN.step((graph, glob), tradesIds, player.id)
         return idToTrade(choosenTrade)
     
     def saveWeights(self, filepath):

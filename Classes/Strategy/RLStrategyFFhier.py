@@ -7,15 +7,14 @@ from Command import commands, controller
 from RL.DQN import DQNagent
 import random
 
-from RL.L2_DQN import L2DQNagent
 
 class ReinforcementLearningStrategyFfHier(StrategyEuristic):
     def __init__(self, eps):
         self.macroDQN = DQNagent(54*11 + 72 + 9, 10, eps) 
         
-        self.streetDQN = L2DQNagent("street", 54*11 + 72 + 9, 72, eps)
-        self.colonyDQN = L2DQNagent("colonies", 54*11 + 72 + 9, 54, eps)
-        self.tradeDQN = L2DQNagent("trades", 54*11 + 72 + 9, 20, eps)
+        self.streetDQN = DQNagent(54*11 + 72 + 9, 72, eps)
+        self.colonyDQN = DQNagent(54*11 + 72 + 9, 54, eps)
+        self.tradeDQN = DQNagent(54*11 + 72 + 9, 20, eps)
 
     def name(self):
         return "RL-FF-HIER"
@@ -48,8 +47,7 @@ class ReinforcementLearningStrategyFfHier(StrategyEuristic):
             idActions = player.availableTurnActionsId()
             if(len(idActions) == 1 and idActions[0] == 0):
                 return commands.PassTurnCommand, None, True
-            # bestMove = self.macroDQN.step(graph, glob, player.availableTurnActionsId()) 
-            bestMove = self.macroDQN.step(state, player.availableTurnActionsId()) 
+            bestMove = self.macroDQN.step(state, player.availableTurnActionsId(), player.id)
 
             # print("Best move RL, riga 36 RLStrategy: index: ", bestMove, "Move: ", idToCommand(bestMove))
             # print(" -> ", bestMove[0][0], " move: ", idToCommand(bestMove[0][0]))
@@ -123,7 +121,7 @@ class ReinforcementLearningStrategyFfHier(StrategyEuristic):
     def DQNFFPlaceStreet(self, player):
         availableStreetsId = [list(Board.Board().edges.keys()).index(edge) for edge in player.calculatePossibleStreets()]
         state = player.game.getTotalState(player)
-        bestStreet = self.streetDQN.step(state, availableStreetsId)
+        bestStreet = self.streetDQN.step(state, availableStreetsId, player.id)
         return list(Board.Board().edges.keys())[bestStreet]
     
     def DQNFFPlaceInitialStreet(self, player):
@@ -131,19 +129,19 @@ class ReinforcementLearningStrategyFfHier(StrategyEuristic):
 
         state = player.game.getTotalState(player)
 
-        bestStreet = self.streetDQN.step(state, availableStreetsId)
+        bestStreet = self.streetDQN.step(state, availableStreetsId, player.id)
         return list(Board.Board().edges.keys())[bestStreet]
     
     def DQNFFPlaceColony(self, player):
         possibleColoniesId = [Board.Board().places.index(place) for place in player.calculatePossibleColonies()]
         state = player.game.getTotalState(player)
-        choosenColony = self.colonyDQN.step(state, possibleColoniesId)
+        choosenColony = self.colonyDQN.step(state, possibleColoniesId, player.id)
         return Board.Board().places[choosenColony]
     
     def DQNFFPlaceInitialColony(self, player):
         possibleColoniesId = [Board.Board().places.index(place) for place in player.calculatePossibleInitialColonies()]
         state = player.game.getTotalState(player)
-        choosenColony = self.colonyDQN.step(state, possibleColoniesId)
+        choosenColony = self.colonyDQN.step(state, possibleColoniesId, player.id)
         return Board.Board().places[choosenColony]
     
     def DQNFFTradeBank(self, player):
@@ -152,7 +150,7 @@ class ReinforcementLearningStrategyFfHier(StrategyEuristic):
         for trade in trades:
             tradesIds.append(tradesToId(trade))
         state = player.game.getTotalState(player)
-        choosenTrade = self.tradeDQN.step(state, tradesIds)
+        choosenTrade = self.tradeDQN.step(state, tradesIds, player.id)
         return idToTrade(choosenTrade)
     
     def saveWeights(self, filepath):
