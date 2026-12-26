@@ -80,7 +80,3 @@ Still to check on Colonist:
 [3] [Designing balanced dice](https://blog.colonist.io/designing-balanced-dice/),
 [4] [Settling the rules of Catan](https://blog.colonist.io/settling-the-rules-of-catan),
 [5] [Base rules](https://colonist.io/catan-rules)
-
-## Old results
-
-`csvFolder without subgoal`, `Torneo.txt` and `Rushed thesis.pdf` come from before these rules, so they can't be compared with the new results. Also, their turn 120 came four turns earlier, because the initial placements were counted too.
