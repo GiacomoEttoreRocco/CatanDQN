@@ -1,7 +1,6 @@
 """Draws a recording: the board, the players, the moves and the timeline"""
 import math
 import os
-from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
@@ -57,8 +56,7 @@ def describe(step):
     return MOVE_TEXTS[step.move].format(*parameters)
 
 def describeCards(player):
-    cards = player.cards + player.newCards + Counter({POINT_CARD: player.pointCards})
-    return ", ".join(sorted(CARD_NAMES[card] + (f" ×{amount}" if amount > 1 else "") for card, amount in cards.items())) or "no cards"
+    return ", ".join(sorted(CARD_NAMES[card] + (f" ×{amount}" if amount > 1 else "") for card, amount in player.hiddenCards().items())) or "no cards"
 
 @lru_cache
 def font(size, bold):
@@ -159,7 +157,7 @@ class View:
 
     def draw(self, recording, position, playing=False, speed=5, mouse=(0, 0)):
         """position is the number of moves that have already been made"""
-        game = recording.gameAt(position)
+        game = recording.states[position]
         step = recording.steps[position - 1] if position else None
         hovered = self.toCanvas(mouse)
         self.canvas.surface.fill(BACKGROUND)
@@ -196,10 +194,9 @@ class View:
                 if move in STREET_MOVES and edge == parameter:
                     canvas.line(start, end, 20, "white")
                 canvas.line(start, end, 14, OUTLINE)
-                canvas.line(start, end, 9, PLAYER_COLORS[owner.id])
-        for place in game.board.places:
-            if place.owner:
-                self.drawBuilding(place, move in BUILDING_MOVES and place.id == parameter)
+                canvas.line(start, end, 9, PLAYER_COLORS[owner])
+        for place, (owner, level) in sorted(game.board.buildings.items()):
+            self.drawBuilding(place, owner, level, move in BUILDING_MOVES and place == parameter)
 
     def drawIsland(self, board):
         canvas = self.board
@@ -224,9 +221,8 @@ class View:
             canvas.circle(token, 18, "#fbf4e0")
             ink = "#c9302c" if tile.number in (6, 8) else "#2b2f36"
             canvas.text(tile.number, token + (0, -3), 18, ink, bold=True, anchor="center")
-            likelihood = 6 - abs(tile.number - 7) # how many of the 36 rolls give it
-            for i in range(likelihood):
-                canvas.circle(token + ((2 * i - likelihood + 1) * 2.2, 11), 1.5, ink)
+            for i in range(tile.likelihood):
+                canvas.circle(token + ((2 * i - tile.likelihood + 1) * 2.2, 11), 1.5, ink)
 
     def drawHarbor(self, edge, harbor):
         canvas = self.board
@@ -244,9 +240,9 @@ class View:
             canvas.icon(harbor, center + (0, -6), 23)
             canvas.text("2:1", center + (0, 12), 10, "#2b2f36", bold=True, anchor="center")
 
-    def drawBuilding(self, place, highlighted):
-        color = Color(PLAYER_COLORS[place.owner.id])
-        points = [PLACE_POSITIONS[place.id] + point for point in (COLONY if place.level == 1 else CITY)]
+    def drawBuilding(self, place, owner, level, highlighted):
+        color = Color(PLAYER_COLORS[owner])
+        points = [PLACE_POSITIONS[place] + point for point in (COLONY if level == 1 else CITY)]
         if highlighted:
             self.canvas.outline(points, 13, "white")
         self.canvas.outline(points, 6, OUTLINE)
@@ -325,7 +321,7 @@ class View:
             canvas.icon(resource, (x, box.y + 61), 24)
             canvas.text(amount, (x + 18, box.y + 60), 16, TEXT if amount else MUTED, bold=bool(amount))
         x = box.x + 14
-        for text, awarded in ((f"Street {player.longestStreet()}", game.longestStreetOwner is player), (f"Army {player.usedKnights}", game.largestArmyOwner is player)):
+        for text, awarded in ((f"Street {player.streetLength}", game.longestStreetOwner is player), (f"Army {player.usedKnights}", game.largestArmyOwner is player)):
             width = font(12, awarded).size(text)[0] / SHARPNESS + 16
             canvas.rect((x, box.y + 82, width, 20), "#d9a520" if awarded else BUTTON, 10) # golden if it is worth two points
             canvas.text(text, (x + 8, box.y + 91), 12, "#1b1f26" if awarded else TEXT, bold=awarded)

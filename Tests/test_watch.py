@@ -22,27 +22,27 @@ class TestRecording(unittest.TestCase):
     def testStates(self):
         recording = newRecording()
         self.assertEqual(len(recording.states), len(recording.steps) + 1)
-        self.assertEqual([player.points for player in recording.gameAt(0).players], [0, 0])
+        self.assertEqual([player.points for player in recording.states[0].players], [0, 0])
         for position in range(1, len(recording.states), 7):
-            step, before, after = recording.steps[position - 1], recording.gameAt(position - 1), recording.gameAt(position)
+            step, before, after = recording.steps[position - 1], recording.states[position - 1], recording.states[position]
             self.assertEqual(step.playerId, before.player.id)
             self.assertIn(step.move, before.choices())
             self.assertEqual((step.turn, step.points), (after.turn, [player.points for player in after.players]))
             if step.move == Move.RollDice:
                 self.assertEqual(step.parameter, after.lastRoll)
-        self.assertIsNotNone(recording.gameAt(len(recording.steps)).winner)
+        self.assertIsNotNone(recording.states[len(recording.steps)].winner)
 
     def testPlayAgain(self):
         recording = newRecording()
         states, steps = recording.states[:101], recording.steps[:100]
-        last = recording.states[-1]
+        previous = recording.steps[100:]
         recording.playAgainFrom(100)
         self.assertEqual((recording.states, recording.steps), (states, steps))
         self.assertFalse(recording.finished)
         while not recording.finished:
             recording.record(1)
         self.assertEqual((recording.states[:101], recording.steps[:100]), (states, steps))
-        self.assertNotEqual(recording.states[-1], last)
+        self.assertNotEqual(recording.steps[100:], previous)
 
 class TestView(unittest.TestCase):
     def testDrawsEveryKindOfMove(self):

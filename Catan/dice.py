@@ -1,5 +1,7 @@
 import random
-from collections import Counter, deque
+from collections import Counter
+
+DECK = Counter({total: 6 - abs(total - 7) for total in range(2, 13)})
 
 class BalancedDice:
     """
@@ -15,26 +17,29 @@ class BalancedDice:
 
     def __init__(self, nPlayers):
         self.nPlayers = nPlayers
-        self.deck = Counter()
-        self.recent = deque(maxlen=self.MEMORY)
+        self.deck = DECK
+        self.recent = ()
         self.sevens = Counter() # by player
         self.streakPlayer = None # who rolled the last 7
         self.streak = 0 # how many of the last 7s are theirs
 
-    def roll(self, playerId):
+    def roll(self, playerId, total=None):
+        """The total can be imposed, to see what would happen"""
+        if total is None:
+            weights = self.weights(playerId)
+            total = random.choices(list(weights), list(weights.values()))[0]
+        self.deck = Counter({**self.deck, total: self.deck[total] - 1})
         if self.deck.total() < self.MIN_CARDS:
-            self.deck = Counter({total: 6 - abs(total - 7) for total in range(2, 13)})
-        weights = self.weights(playerId)
-        total = random.choices(list(weights), list(weights.values()))[0]
-        self.deck[total] -= 1
-        self.recent.append(total)
+            self.deck = DECK
+        self.recent = (*self.recent, total)[-self.MEMORY:]
         if total == 7:
-            self.sevens[playerId] += 1
+            self.sevens = self.sevens + Counter([playerId])
             self.streak = self.streak + 1 if playerId == self.streakPlayer else 1
             self.streakPlayer = playerId
         return total
 
     def weights(self, playerId):
+        """How likely each total is, compared to the others"""
         weights = {total: cards * max(0, 1 - self.RECENT_PENALTY * self.recent.count(total)) for total, cards in self.deck.items()}
         weights[7] *= self.sevenFactor(playerId)
         return weights

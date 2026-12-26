@@ -1,12 +1,12 @@
 """The rules of the game, in the 1v1 mode of Colonist. The sources are in README.md"""
 import random
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from enum import IntEnum
 from itertools import combinations_with_replacement
 
 from Catan.board import PLACE_EDGES, RESOURCES, Board
 from Catan.dice import BalancedDice
-from Catan.player import Player
+from Catan.player import POINT_CARD, Player
 
 POINTS_TO_WIN = 15
 MAX_CARDS_ON_SEVEN = 9 # who has more discards half of them
@@ -41,13 +41,20 @@ COSTS = {Move.BuyCard: {"iron": 1, "crop": 1, "sheep": 1},
 
 # How many development cards there are for each move, besides the ones worth a point
 CARDS = {Move.UseKnight: 14, Move.UseMonopoly: 2, Move.UseRoadBuilding: 2, Move.UseYearOfPlenty: 2}
-POINT_CARD = "point"
 POINT_CARDS = 5
+
+def twin(thing, **changes):
+    """A copy of an object that shares with it everything but the changes"""
+    other = object.__new__(type(thing))
+    other.__dict__.update(thing.__dict__, **changes)
+    return other
 
 class Game:
     """
     player is who has to choose, choices() what they can do and play() does it.
     The parameters of the moves are simple values: the id of a place or of a tile, an edge, one or two resources.
+
+    The lists and the dictionaries are never modified: new ones take their place. So the copies of a game can share them.
     """
     def __init__(self, nPlayers=2):
         self.board = Board()
@@ -64,7 +71,17 @@ class Game:
         self.longestStreetLength = 4 # what has to be exceeded to become the owner
         self.largestArmyOwner = None
         # The moves imposed by the rules, to be made before going on with the turn. At the beginning they are the initial positions
-        self.forced = deque((player, move) for player in self.players + self.players[::-1] for move in (Move.InitialColony, Move.InitialStreet))
+        self.forced = tuple((player, move) for player in self.players + self.players[::-1] for move in (Move.InitialColony, Move.InitialStreet))
+
+    def copy(self):
+        """A game that goes on from here on its own"""
+        other = twin(self, board=twin(self.board), dice=twin(self.dice))
+        twins = {player: twin(player, game=other) for player in self.players}
+        other.players = list(twins.values())
+        other.currentPlayer = twins[self.currentPlayer]
+        other.longestStreetOwner, other.largestArmyOwner = twins.get(self.longestStreetOwner), twins.get(self.largestArmyOwner)
+        other.forced = tuple((twins[player], move) for player, move in self.forced)
+        return other
 
     @property
     def player(self):
@@ -124,30 +141,53 @@ class Game:
 
     def robberTiles(self, player):
         tiles = [tile for tile in self.board.tiles if tile is not self.board.robber]
-        allowed = [tile for tile in tiles if not any(self.isProtected(place.owner, player) for place in tile.places)]
+        allowed = [tile for tile in tiles if not any(map(self.isProtected, self.opponentsOn(player, tile)))]
         return [tile.id for tile in allowed or tiles] # with 2 players some are always allowed
 
-    def isProtected(self, owner, player):
-        return owner not in (None, player) and owner.visiblePoints < MIN_POINTS_FOR_ROBBER
+    def isProtected(self, opponent):
+        return opponent.visiblePoints < MIN_POINTS_FOR_ROBBER
+
+    def opponentsOn(self, player, tile):
+        """Who has a colony or a city next to a tile"""
+        owners = {self.board.buildings[place.id][0] for place in tile.places if place.id in self.board.buildings}
+        return [opponent for opponent in self.players if opponent.id in owners and opponent is not player]
+
+    def victims(self, player, tile):
+        """Who can be stolen a card from, with the robber on a tile"""
+        return [opponent for opponent in self.opponentsOn(player, tile) if opponent.resourceCount() > 0 and not self.isProtected(opponent)]
+
+    def outcomes(self, move, parameter=None):
+        """What can come out of a move and how likely it is, for what the player can know. It is only None if there is nothing random"""
+        player, odds = self.player, {None: 1}
+        if move == Move.RollDice:
+            odds = self.dice.weights(player.id)
+        elif move == Move.BuyCard: # for the player the cards of the opponents could still be in the deck
+            odds = sum((opponent.hiddenCards() for opponent in self.players if opponent is not player), Counter(self.deck))
+        elif move == Move.MoveRobber:
+            victims = self.victims(player, self.board.tiles[parameter])
+            if victims:
+                odds = {(victim.id, resource): amount / victim.resourceCount() for victim in victims for resource, amount in victim.resources.items()}
+        total = sum(odds.values())
+        return {outcome: chance / total for outcome, chance in odds.items() if chance}
 
     ######################### DOING IT #########################
 
-    def play(self, move, parameter=None):
+    def play(self, move, parameter=None, outcome=None):
+        """One of the outcomes of the move can be imposed, to see what would happen"""
         player = self.player
-        if self.forced:
-            self.forced.popleft()
+        self.forced = self.forced[1:]
         if move in COSTS:
             self.pay(player, COSTS[move])
         if move in CARDS:
-            player.cards[move] -= 1
+            player.cards = player.cards - Counter([move])
             player.cardUsed = True
         match move:
             case Move.PassTurn:
                 self.passTurn()
             case Move.RollDice:
-                self.rollDice()
+                self.rollDice(outcome)
             case Move.BuyCard:
-                self.drawCard(player)
+                self.drawCard(player, outcome)
             case Move.PlaceStreet | Move.FreeStreet | Move.InitialStreet:
                 self.placeStreet(player, parameter)
             case Move.PlaceColony | Move.InitialColony:
@@ -165,110 +205,120 @@ class Game:
             case Move.UseKnight:
                 player.usedKnights += 1
                 self.updateLargestArmy(player)
-                self.forced.append((player, Move.MoveRobber))
+                self.impose(player, Move.MoveRobber)
             case Move.UseMonopoly:
                 for opponent in self.players:
                     if opponent is not player:
                         self.transfer(opponent, player, parameter, opponent.resources[parameter])
             case Move.UseRoadBuilding:
-                self.forced.extend([(player, Move.FreeStreet)] * 2)
+                self.impose(player, Move.FreeStreet, 2)
             case Move.UseYearOfPlenty:
                 for resource in parameter:
                     self.give(player, resource)
             case Move.Discard:
                 self.pay(player, {parameter: 1})
             case Move.MoveRobber:
-                self.moveRobber(player, self.board.tiles[parameter])
+                self.moveRobber(player, self.board.tiles[parameter], outcome)
         # The second street of a road building card is lost if there is no room for it
         while self.forced and not self.options(*self.forced[0]):
-            self.forced.popleft()
+            self.forced = self.forced[1:]
+
+    def impose(self, player, move, times=1):
+        self.forced += ((player, move), ) * times
 
     def passTurn(self):
-        self.currentPlayer.cards.update(self.currentPlayer.newCards)
-        self.currentPlayer.newCards.clear()
+        self.currentPlayer.cards = self.currentPlayer.cards + self.currentPlayer.newCards
+        self.currentPlayer.newCards = Counter()
         self.currentPlayer.cardUsed = False
         self.turn += 1
         self.currentPlayer = self.players[self.turn % len(self.players)]
         self.diceRolled = False
 
-    def rollDice(self):
+    def rollDice(self, total=None):
         self.diceRolled = True
-        self.lastRoll = self.dice.roll(self.currentPlayer.id)
+        self.lastRoll = self.dice.roll(self.currentPlayer.id, total)
         if self.lastRoll != 7:
             self.produce(self.lastRoll)
             return
         for player in self.players:
             if player.resourceCount() > MAX_CARDS_ON_SEVEN:
-                self.forced.extend([(player, Move.Discard)] * (player.resourceCount() // 2))
-        self.forced.append((self.currentPlayer, Move.MoveRobber))
+                self.impose(player, Move.Discard, player.resourceCount() // 2)
+        self.impose(self.currentPlayer, Move.MoveRobber)
 
     def produce(self, number):
         owed = defaultdict(Counter) # for each resource, how many cards each player should receive
         for tile in self.board.tiles:
             if tile.number == number and tile is not self.board.robber:
                 for place in tile.places:
-                    if place.owner is not None:
-                        owed[tile.resource][place.owner] += place.level
+                    if place.id in self.board.buildings:
+                        owner, level = self.board.buildings[place.id]
+                        owed[tile.resource][owner] += level
         for resource, amounts in owed.items():
             # If the cards are not enough for everybody nobody receives them, unless they are all for the same player
             if amounts.total() <= self.bank[resource] or len(amounts) == 1:
-                for player, amount in amounts.items():
-                    self.give(player, resource, amount)
+                for owner, amount in amounts.items():
+                    self.give(self.players[owner - 1], resource, amount)
 
     def give(self, player, resource, amount=1):
         amount = min(amount, self.bank[resource])
-        self.bank[resource] -= amount
-        player.resources[resource] += amount
+        self.bank = {**self.bank, resource: self.bank[resource] - amount}
+        player.resources = {**player.resources, resource: player.resources[resource] + amount}
 
     def pay(self, player, cost):
         assert player.canPay(cost), f"{player} can't pay {cost}"
-        for resource, amount in cost.items():
-            player.resources[resource] -= amount
-            self.bank[resource] += amount
+        player.resources = {resource: amount - cost.get(resource, 0) for resource, amount in player.resources.items()}
+        self.bank = {resource: amount + cost.get(resource, 0) for resource, amount in self.bank.items()}
 
     def transfer(self, giver, receiver, resource, amount=1):
-        giver.resources[resource] -= amount
-        receiver.resources[resource] += amount
+        giver.resources = {**giver.resources, resource: giver.resources[resource] - amount}
+        receiver.resources = {**receiver.resources, resource: receiver.resources[resource] + amount}
 
-    def drawCard(self, player):
-        card = self.deck.pop()
+    def drawCard(self, player, card=None):
+        card = card or self.deck[-1]
+        self.deck = self.deck[:-1]
         player.boughtCards += 1
         if card == POINT_CARD:
             player.pointCards += 1
         else:
-            player.newCards[card] += 1
+            player.newCards = player.newCards + Counter([card])
 
-    def moveRobber(self, player, tile):
+    def moveRobber(self, player, tile, stolen=None):
+        """stolen is the id of the victim and the resource"""
         self.board.robber = tile
-        owners = dict.fromkeys(place.owner for place in tile.places if place.owner not in (None, player))
-        victims = [owner for owner in owners if owner.resourceCount() > 0 and not self.isProtected(owner, player)]
-        if victims:
+        victims = self.victims(player, tile)
+        if victims and not stolen:
             victim = random.choice(victims)
-            self.transfer(victim, player, victim.randomCard())
+            stolen = victim.id, victim.randomCard()
+        if stolen:
+            victim, resource = stolen
+            self.transfer(self.players[victim - 1], player, resource)
 
     def placeStreet(self, player, edge):
-        self.board.streets[edge] = player
-        player.streets.append(edge)
-        self.updateLongestStreet()
+        self.board.streets = {**self.board.streets, edge: player.id}
+        player.streets = [*player.streets, edge]
+        self.updateLongestStreet([player])
 
     def placeColony(self, player, place):
-        place.owner = player
-        place.level = 1
-        player.colonies.append(place)
+        self.board.buildings = {**self.board.buildings, place.id: (player.id, 1)}
+        player.colonies = [*player.colonies, place]
         if place.harbor:
-            player.harbors.add(place.harbor)
-        self.updateLongestStreet() # it can interrupt the street of an opponent
+            player.harbors = player.harbors | {place.harbor}
+        self.updateLongestStreet([opponent for opponent in self.players if opponent is not player]) # it can interrupt their streets
 
     def placeCity(self, player, place):
-        place.level = 2
-        player.colonies.remove(place)
-        player.cities.append(place)
+        self.board.buildings = {**self.board.buildings, place.id: (player.id, 2)}
+        player.colonies = [colony for colony in player.colonies if colony is not place]
+        player.cities = [*player.cities, place]
 
-    def updateLongestStreet(self):
-        """In case of a tie it stays with its owner. If the owner lost it and the tie is among the others, nobody has it"""
-        lengths = {player: player.longestStreet() for player in self.players}
-        longest = max(lengths.values())
-        candidates = [player for player, length in lengths.items() if length == longest]
+    def updateLongestStreet(self, changed):
+        """
+        changed are the players whose streets can be longer or shorter than before.
+        In case of a tie it stays with its owner. If the owner lost it and the tie is among the others, nobody has it.
+        """
+        for player in changed:
+            player.streetLength = player.longestStreet()
+        longest = max(player.streetLength for player in self.players)
+        candidates = [player for player in self.players if player.streetLength == longest]
         owner = None
         if longest >= 5:
             if self.longestStreetOwner in candidates:

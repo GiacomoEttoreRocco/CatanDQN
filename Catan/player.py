@@ -7,16 +7,19 @@ MAX_STREETS = 15
 MAX_COLONIES = 5
 MAX_CITIES = 4
 
+POINT_CARD = "point" # the other development cards are named after their move
+
 class Player:
     def __init__(self, id, game):
         self.id = id # from 1
         self.game = game
         self.resources = dict.fromkeys(RESOURCES, 0)
         self.streets = []
+        self.streetLength = 0 # the longest one
         self.colonies = []
         self.cities = []
         self.harbors = set()
-        self.cards = Counter() # the development cards that can be used, each one named after its move
+        self.cards = Counter() # the development cards that can be used
         self.newCards = Counter() # the ones bought in this turn: they can be used from the next one
         self.cardUsed = False # only one in a turn
         self.pointCards = 0
@@ -34,6 +37,10 @@ class Player:
     @property
     def points(self):
         return self.visiblePoints + self.pointCards
+
+    def hiddenCards(self):
+        """The development cards that the opponents can't see"""
+        return self.cards + self.newCards + Counter({POINT_CARD: self.pointCards})
 
     def resourceCount(self):
         return sum(self.resources.values())
@@ -70,7 +77,7 @@ class Player:
 
     def canCross(self, place):
         """A street can reach an opponent's colony or city but not go past it"""
-        return self.game.board.places[place].owner in (None, self)
+        return self.game.board.buildings.get(place, (self.id, ))[0] == self.id
 
     def longestStreet(self):
         neighbours = {} # the places connected by the streets of the player

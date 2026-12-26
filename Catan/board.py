@@ -31,30 +31,37 @@ class Tile:
     number: int | None # None for the desert
     places: list = field(default_factory=list, repr=False)
 
+    @property
+    def likelihood(self):
+        """How many of the 36 rolls of two dice make it produce"""
+        return 6 - abs(self.number - 7) if self.number else 0
+
 @dataclass(eq=False)
 class Place:
     id: int
     harbor: str | None = None
-    owner: object = None
-    level: int = 0 # 1 for a colony, 2 for a city: it is also what it is worth and how much it produces
     tiles: list = field(default_factory=list, repr=False)
 
 class Board:
+    """The map (tiles, places and harbors), that never changes, and what is on it (robber, streets and buildings)"""
     def __init__(self):
         numbers = random.sample(NUMBERS, len(NUMBERS))
-        self.tiles = [Tile(id, resource, None if resource == "desert" else numbers.pop())
-                      for id, resource in enumerate(random.sample(TILE_RESOURCES, len(TILE_RESOURCES)))]
-        self.places = [Place(id) for id in range(54)]
+        self.tiles = tuple(Tile(id, resource, None if resource == "desert" else numbers.pop())
+                           for id, resource in enumerate(random.sample(TILE_RESOURCES, len(TILE_RESOURCES))))
+        self.places = tuple(Place(id) for id in range(54))
         for tile in self.tiles:
             for id in TILE_PLACES[tile.id]:
                 tile.places.append(self.places[id])
                 self.places[id].tiles.append(tile)
-        self.robber = next(tile for tile in self.tiles if tile.resource == "desert")
-        self.streets = dict.fromkeys(EDGES) # the owner of each one
         self.harbors = self.chooseHarbors()
         for edge, harbor in self.harbors.items():
             for id in edge:
                 self.places[id].harbor = harbor
+        self.robber = next(tile for tile in self.tiles if tile.resource == "desert")
+        self.streets = dict.fromkeys(EDGES) # the id of the owner of each one
+        # For each place that is taken, the id of the owner and the level: 1 for a colony, 2 for a city.
+        # The level is also how many points it is worth and how much it produces
+        self.buildings = {}
 
     def chooseHarbors(self):
         """Two harbors can't be next to each other. Some orders of the edges leave no room for all of them: then it tries another one"""
@@ -69,4 +76,4 @@ class Board:
 
     def isFree(self, id):
         """Whether a colony can be placed: there must be nothing on the place and on the ones next to it"""
-        return all(self.places[p].owner is None for p in (id, *NEIGHBOURS[id]))
+        return id not in self.buildings and not any(place in self.buildings for place in NEIGHBOURS[id])

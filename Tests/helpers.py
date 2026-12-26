@@ -5,7 +5,7 @@ from Catan.game import Game, Move
 def newGame(nPlayers=2):
     """A game without the initial positions: the tests place what they need"""
     game = Game(nPlayers)
-    game.forced.clear()
+    game.forced = ()
     return game
 
 def newGameWithDesertOn(tile):

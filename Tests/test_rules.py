@@ -1,3 +1,4 @@
+import pickle
 import random
 import unittest
 from collections import Counter
@@ -54,16 +55,13 @@ class TestDice(unittest.TestCase):
         for i in range(30):
             dice.roll(1 + i % 2)
             left.append(dice.deck.total())
-        self.assertEqual(left, [*range(35, 11, -1), *range(35, 29, -1)])
+        self.assertEqual(left, [*range(35, 12, -1), *range(36, 29, -1)])
 
     def testARecentTotalIsLessLikely(self):
         dice = BalancedDice(2)
-        dice.roll(1)
-        dice.deck[8] = 5
         weights = []
         for times in range(4):
-            dice.recent.clear()
-            dice.recent.extend([8] * times)
+            dice.recent = (8, ) * times
             weights.append(round(dice.weights(1)[8], 2))
         self.assertEqual(weights, [5, 3.3, 1.6, 0])
 
@@ -229,7 +227,7 @@ class TestCards(unittest.TestCase):
                 game.play(Move.FreeStreet, random.choice(game.choices()[Move.FreeStreet]))
             self.assertFalse(game.forced)
             self.assertEqual(len(set(player.streets)), 3)
-            self.assertCountEqual([edge for edge, owner in game.board.streets.items() if owner is player], player.streets)
+            self.assertCountEqual([edge for edge, owner in game.board.streets.items() if owner == player.id], player.streets)
 
     def testRoadBuildingWithRoomForOneStreet(self):
         game = newGame()
@@ -362,6 +360,105 @@ class TestPoints(unittest.TestCase):
         placeColonies(player, 0) # it touches only the desert
         self.assertEqual(HeuristicStrategy().chooseParameter(player, Move.PlaceCity, player.possibleCities()), 0)
 
+class TestOutcomes(unittest.TestCase):
+    """What a player expects from a move with something random"""
+    def testDice(self):
+        game = newGame()
+        self.assertEqual(game.outcomes(Move.RollDice), {total: (6 - abs(total - 7)) / 36 for total in range(2, 13)})
+        game.dice.recent = (8, ) * 3 # it can't come up again
+        self.assertEqual(game.outcomes(Move.RollDice)[7], 6 / 31)
+        self.assertNotIn(8, game.outcomes(Move.RollDice))
+
+    def testTheCardsOfTheOpponentCouldStillBeInTheDeck(self):
+        game = newGame()
+        player, opponent = game.players
+        self.assertEqual(game.outcomes(Move.BuyCard)[Move.UseKnight], 14 / 25)
+        game.deck = [Move.UseKnight]
+        player.cards[Move.UseRoadBuilding] = 1 # they know their own ones
+        opponent.cards[Move.UseMonopoly] = opponent.newCards[Move.UseKnight] = opponent.pointCards = 1
+        self.assertEqual(game.outcomes(Move.BuyCard), {Move.UseKnight: 0.5, Move.UseMonopoly: 0.25, POINT_CARD: 0.25})
+
+    def testRobber(self):
+        game = newGame(3)
+        _, second, third = game.players
+        placeColonies(second, 53, 47, 0)
+        give(second, wood=3, iron=1)
+        self.assertEqual(game.outcomes(Move.MoveRobber, 18), {(2, "wood"): 0.75, (2, "iron"): 0.25})
+        self.assertEqual(game.outcomes(Move.MoveRobber, 9), {None: 1}) # there is nobody there
+        placeColonies(third, 51)
+        give(third, sheep=6)
+        self.assertEqual(game.outcomes(Move.MoveRobber, 18), {(2, "wood"): 0.75, (2, "iron"): 0.25}) # the third player is protected
+        placeColonies(third, 20, 22)
+        self.assertEqual(game.outcomes(Move.MoveRobber, 18), {(2, "wood"): 0.375, (2, "iron"): 0.125, (3, "sheep"): 0.5})
+
+    def testTheyCanBeImposed(self):
+        random.seed(2)
+        tried = Counter()
+        for _ in range(3):
+            game = Game()
+            while game.winner is None:
+                for move in {Move.RollDice, Move.BuyCard, Move.MoveRobber} & set(game.choices()):
+                    parameter = random.choice(game.choices()[move])
+                    outcomes = game.outcomes(move, parameter)
+                    self.assertAlmostEqual(sum(outcomes.values()), 1)
+                    for outcome in outcomes:
+                        after = game.copy()
+                        player = after.player
+                        after.play(move, parameter, outcome)
+                        before = game.player
+                        if move == Move.RollDice:
+                            self.assertEqual(after.lastRoll, outcome)
+                        elif move == Move.BuyCard:
+                            self.assertEqual(player.hiddenCards() - before.hiddenCards(), Counter([outcome]))
+                        else:
+                            self.assertEqual(Counter(player.resources) - Counter(before.resources), Counter([outcome[1]] if outcome else []))
+                        tried[move, outcome is None] += 1
+                playMove(game, [HeuristicStrategy()] * 2)
+        self.assertEqual(set(tried), {(Move.RollDice, False), (Move.BuyCard, False), (Move.MoveRobber, False), (Move.MoveRobber, True)})
+
+    def testTheyAreWhatReallyHappens(self):
+        random.seed(0)
+        game = newGame()
+        thief, victim = game.players
+        placeColonies(victim, 53, 47, 0)
+        give(victim, wood=3, iron=1)
+        game.dice.recent = (6, 6, 9)
+        for move, parameter in ((Move.RollDice, None), (Move.BuyCard, None), (Move.MoveRobber, 18)):
+            happened = Counter()
+            for _ in range(4000):
+                after = game.copy()
+                after.deck = random.sample(after.deck, len(after.deck))
+                player = after.player
+                give(player, iron=1, crop=1, sheep=1)
+                before = Counter(player.resources)
+                after.play(move, parameter)
+                happened[after.lastRoll if move == Move.RollDice else (2, *(Counter(player.resources) - before)) if move == Move.MoveRobber
+                         else next(iter(player.hiddenCards()))] += 1
+            outcomes = game.outcomes(move, parameter)
+            self.assertEqual(set(happened), set(outcomes))
+            for outcome, probability in outcomes.items():
+                self.assertAlmostEqual(happened[outcome] / 4000, probability, delta=0.03)
+
+class TestCopies(unittest.TestCase):
+    def testACopyGoesOnAsTheOriginal(self):
+        for nPlayers in (2, 3):
+            strategies = [HeuristicStrategy()] * nPlayers
+            random.seed(nPlayers)
+            game = Game(nPlayers)
+            for moves in (0, 5, 150, 150): # from different moments: during the initial positions, with cards and so on
+                for _ in range(moves):
+                    playMove(game, strategies)
+                before = pickle.dumps(game)
+                ends = []
+                for other in (game.copy(), pickle.loads(before)):
+                    random.seed(9)
+                    while other.winner is None:
+                        playMove(other, strategies)
+                    self.assertIs(other.winner.game, other)
+                    ends.append((other.turn, [(player.points, player.resources, player.streets) for player in other.players]))
+                self.assertEqual(*ends)
+                self.assertEqual(pickle.dumps(game), before) # the original has not changed
+
 class TestWholeGames(unittest.TestCase):
     def testInvariants(self):
         random.seed(1)
@@ -380,15 +477,13 @@ class TestWholeGames(unittest.TestCase):
             owned = [player.resources[resource] for player in game.players]
             self.assertGreaterEqual(min(owned + [left]), 0)
             self.assertEqual(left + sum(owned), 19)
-        owners = [place.owner for place in game.board.places if place.owner]
-        self.assertEqual(len(owners), sum(len(player.colonies) + len(player.cities) for player in game.players))
+        self.assertEqual(len(game.board.buildings), sum(len(player.colonies) + len(player.cities) for player in game.players))
         for player in game.players:
-            self.assertCountEqual([edge for edge, owner in game.board.streets.items() if owner is player], player.streets)
-            places = [place for place in game.board.places if place.owner is player]
-            self.assertCountEqual([place for place in places if place.level == 1], player.colonies)
-            self.assertCountEqual([place for place in places if place.level == 2], player.cities)
+            self.assertCountEqual([edge for edge, owner in game.board.streets.items() if owner == player.id], player.streets)
+            for level, places in ((1, player.colonies), (2, player.cities)):
+                self.assertCountEqual([game.board.places[id] for id, building in game.board.buildings.items() if building == (player.id, level)], places)
             self.assertTrue(len(player.streets) <= 15 and len(player.colonies) <= 5 and len(player.cities) <= 4)
-            self.assertEqual(player.harbors, {place.harbor for place in places if place.harbor})
+            self.assertEqual(player.harbors, {place.harbor for place in player.colonies + player.cities if place.harbor})
         cards = sum((player.cards + player.newCards for player in game.players), Counter({POINT_CARD: sum(player.pointCards for player in game.players)}))
         cards[Move.UseKnight] += sum(player.usedKnights for player in game.players)
         for card, amount in {**CARDS, POINT_CARD: 5}.items():
@@ -397,6 +492,7 @@ class TestWholeGames(unittest.TestCase):
 
     def checkLongestStreet(self, game):
         lengths = {player: player.longestStreet() for player in game.players}
+        self.assertEqual([player.streetLength for player in game.players], list(lengths.values()))
         longest = max(lengths.values())
         if game.longestStreetOwner:
             self.assertEqual((lengths[game.longestStreetOwner], game.longestStreetLength), (longest, longest))

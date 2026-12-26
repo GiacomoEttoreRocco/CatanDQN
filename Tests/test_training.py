@@ -22,7 +22,8 @@ from helpers import newGame, placeColonies, placeStreets
 from RL.agent import Agent, Transition
 from RL.networks import NETWORKS, FeedForward
 from RL.state import HARBOR_IDS, PLACE_FEATURES, PLACES, RESOURCE_IDS, encode
-from RL.strategy import RLStrategy, createStrategy
+from RL.strategy import createStrategy
+from RL.td import TDStrategy
 
 torch.set_num_threads(1) # it is faster with such small networks, and the test files can run together
 
@@ -255,24 +256,24 @@ class TestScripts(unittest.TestCase):
             train.train(*arguments)
 
     def testResultsAndWeights(self):
-        with mock.patch.object(train, "playGame", return_value=(None, [7, 5])):
+        with mock.patch.object(train, "playGame", return_value=(mock.Mock(turn=130), [7, 5])):
             self.train(0, "FF", "random", "new", 1500)
         self.assertCountEqual(os.listdir("Weights/new"), ["weights0-1000.pth", "weights0-1500.pth"])
         with open("csvFolder/new/results0.csv", newline="") as file:
-            self.assertEqual(list(csv.reader(file)), [["FF", "random"]] + [["7", "5"]] * 1500)
+            self.assertEqual(list(csv.reader(file)), [["FF", "random", "turns"]] + [["7", "5", "130"]] * 1500)
         self.assertAlmostEqual(torch.get_num_threads(), 1)
 
     def testSelfTrainingAlwaysStartsFromTheInitialWeights(self):
         initial = createStrategy("FF-hier")
         initial.save("initial.pth")
-        with mock.patch.object(train, "playGame", return_value=(None, [1, 0])) as played:
+        with mock.patch.object(train, "playGame", return_value=(mock.Mock(turn=1), [1, 0])) as played:
             for seed in range(3):
                 self.train(seed, "initial.pth", "self", "self", 1)
         for (strategies, ), _ in played.call_args_list:
             self.assertIs(strategies[0], strategies[1])
             self.assertAlmostEqual(strategies[0].eps, 0.999 ** 2) # it is decreased for both players
         for seed in range(3):
-            saved = RLStrategy.load(f"Weights/self/weights{seed}-1.pth")
+            saved = createStrategy(f"Weights/self/weights{seed}-1.pth")
             for kind, agent in initial.agents.items():
                 for a, b in zip(agent.policyNet.parameters(), saved.agents[kind].policyNet.parameters()):
                     self.assertTrue(torch.equal(a, b))
@@ -281,8 +282,16 @@ class TestScripts(unittest.TestCase):
         for name in ("first", "second"):
             self.train(1, "FF", "random", name, 2)
         self.assertEqual(Path("csvFolder/first/results1.csv").read_text(), Path("csvFolder/second/results1.csv").read_text())
-        first, second = (RLStrategy.load(f"Weights/{name}/weights1-2.pth").agents["macro"].policyNet.parameters() for name in ("first", "second"))
+        first, second = (createStrategy(f"Weights/{name}/weights1-2.pth").agents["macro"].policyNet.parameters() for name in ("first", "second"))
         self.assertTrue(all(torch.equal(a, b) for a, b in zip(first, second)))
+
+    def testTrainingOfTD(self):
+        self.train(0, "TD", "self", "TD-self", 2)
+        with open("csvFolder/TD-self/results0.csv", newline="") as file:
+            header, *results = csv.reader(file)
+        self.assertEqual((header, len(results)), (["TD", "TD", "turns"], 2))
+        self.assertTrue(all(int(number) > 0 for result in results for number in result))
+        self.assertIsInstance(createStrategy("Weights/TD-self/weights0-2.pth"), TDStrategy)
 
     def testTournament(self):
         self.assertEqual(sum(tournament.playCouple(["random", "heuristic"], 10)), 10)
@@ -295,10 +304,11 @@ class TestScripts(unittest.TestCase):
 
     def testPlots(self):
         for seed, points in enumerate(([1, 3, 5, 7, 9], [3, 5, 7, 9, 11, 13])): # the second one has gone on longer
-            Path(f"results{seed}.csv").write_text("FF,random\n" + "".join(f"{point},0\n" for point in points))
-        games, mean, low, high = plots.curves(plots.readPoints("."), 2)
+            Path(f"results{seed}.csv").write_text("FF,random,turns\n" + "".join(f"{point},0,{100 + seed}\n" for point in points))
+        games, mean, low, high = plots.curves(plots.readResults("."), 2)
         self.assertEqual(games.tolist(), [2, 4, 5])
         self.assertEqual(mean.tolist(), [3, 7, 10])
         np.testing.assert_allclose((low, high), ([2.5, 6.5, 9.5], [3.5, 7.5, 10.5]))
+        self.assertEqual(plots.readResults(".", 2).tolist(), [[100, 101]] * 5)
         with self.assertRaises(FileNotFoundError):
-            plots.readPoints("missing")
+            plots.readResults("missing")

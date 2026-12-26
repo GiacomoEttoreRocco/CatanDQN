@@ -6,7 +6,6 @@ Keys: space to play or pause, the arrows or the mouse wheel to go back and forth
 A click on the list of the moves or on the timeline goes to that move.
 """
 import argparse
-import pickle
 import time
 from dataclasses import dataclass
 
@@ -34,7 +33,7 @@ class Recording:
     def __init__(self, strategies):
         self.strategies = strategies
         self.game = Game(len(strategies))
-        self.states = [pickle.dumps(self.game)] # the initial one, then one for each step
+        self.states = [self.game.copy()] # the initial one, then one for each step
         self.steps = []
 
     @property
@@ -47,15 +46,11 @@ class Recording:
         while not self.finished and time.perf_counter() < end:
             player, move, parameter = playMove(self.game, self.strategies)
             self.steps.append(Step(player.id, move, parameter, self.game.turn, [player.points for player in self.game.players]))
-            self.states.append(pickle.dumps(self.game))
-
-    def gameAt(self, position):
-        """The game after that number of moves"""
-        return pickle.loads(self.states[position])
+            self.states.append(self.game.copy())
 
     def playAgainFrom(self, position):
         """Forgets what happened from there on: the dice and the strategies can make a different game"""
-        self.game = self.gameAt(position)
+        self.game = self.states[position].copy()
         del self.states[position + 1:], self.steps[position:]
 
 class Watcher:

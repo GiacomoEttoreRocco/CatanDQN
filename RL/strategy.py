@@ -6,6 +6,7 @@ from Catan.strategies import HeuristicStrategy, RandomStrategy
 from RL.agent import Agent
 from RL.networks import NETWORKS
 from RL.state import PLACES, encode
+from RL.td import TDStrategy
 
 # What each network can choose among
 CHOICES = {"macro": TURN_MOVES,
@@ -22,10 +23,10 @@ SPECIALISTS = {Move.PlaceStreet: "street", Move.FreeStreet: "street", Move.Initi
 # so the agent would learn to do nothing
 WITHOUT_REWARD = (Move.PassTurn, Move.RollDice)
 
-class RLStrategy(HeuristicStrategy):
+class DQNStrategy(HeuristicStrategy):
     """
-    A network, the macro one, chooses the move. In the hierarchical version others choose where to place streets and colonies
-    and what to trade. The remaining parameters are chosen as in the heuristic.
+    It learns with DQN how much every choice is worth. A network, the macro one, chooses the move. In the hierarchical version others
+    choose where to place streets and colonies and what to trade. The remaining parameters are chosen as in the heuristic.
     """
     def __init__(self, network, hierarchical=False, eps=0):
         self.network = network
@@ -100,22 +101,24 @@ class RLStrategy(HeuristicStrategy):
         torch.save({"network": self.network, "hierarchical": self.hierarchical, "weights": weights}, path)
 
     @classmethod
-    def load(cls, path, eps=0):
-        saved = torch.load(path)
+    def load(cls, saved, eps=0):
         strategy = cls(saved["network"], saved["hierarchical"], eps)
         for name, weights in saved["weights"].items():
             strategy.agents[name].load(weights)
         return strategy
 
 def createStrategy(name, eps=0):
-    """'random', 'heuristic', the kind of network ('FF', 'GNN', 'RGCN', also followed by '-hier') or a file with saved weights"""
+    """'random', 'heuristic', 'TD', the kind of network of DQN ('FF', 'GNN', 'RGCN', also followed by '-hier') or a file with saved weights"""
     if name == "random":
         return RandomStrategy()
     if name == "heuristic":
         return HeuristicStrategy()
+    if name == "TD":
+        return TDStrategy(eps)
     if name.endswith(".pth"):
-        return RLStrategy.load(name, eps)
+        saved = torch.load(name)
+        return (DQNStrategy if "network" in saved else TDStrategy).load(saved, eps)
     network = name.removesuffix("-hier")
     if network not in NETWORKS:
         raise ValueError(f"Unknown strategy: {name}")
-    return RLStrategy(network, name.endswith("-hier"), eps)
+    return DQNStrategy(network, name.endswith("-hier"), eps)

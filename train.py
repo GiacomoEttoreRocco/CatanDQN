@@ -1,10 +1,10 @@
 """
 Trains a strategy, once for each seed. For example:
-    python train.py FF-hier
+    python train.py TD --opponent self
     python train.py FF-hier --opponent heuristic
     python train.py Weights/FF-hier-vs-random/weights0-3000.pth --opponent self --name FF-hier-self
 
-The points of both players at turn 120 of each game go in csvFolder/<name>, the weights in Weights/<name>.
+The points of both players at turn 120 of each game and how many turns it lasted go in csvFolder/<name>, the weights in Weights/<name>.
 """
 import argparse
 import csv
@@ -16,7 +16,7 @@ from pathlib import Path
 import torch
 
 from Catan.match import playGame
-from RL.strategy import RLStrategy, createStrategy
+from RL.strategy import createStrategy
 
 SAVE_EVERY = 1000
 PRINT_EVERY = 100
@@ -28,32 +28,32 @@ def train(seed, strategyName, opponentName, name, games):
     torch.manual_seed(seed)
     strategy = createStrategy(strategyName, eps=1)
     opponent = strategy if opponentName == "self" else createStrategy(opponentName)
-    learns = isinstance(strategy, RLStrategy)
+    learns = hasattr(strategy, "save")
     csvFolder, weightsFolder = Path("csvFolder", name), Path("Weights", name)
     csvFolder.mkdir(parents=True, exist_ok=True)
     if learns:
         weightsFolder.mkdir(parents=True, exist_ok=True)
     with open(csvFolder / f"results{seed}.csv", "w", newline="") as file:
         results = csv.writer(file)
-        results.writerow([strategy.name, opponent.name])
-        last = [] # the points since the last print
+        results.writerow([strategy.name, opponent.name, "turns"])
+        last = [] # the results since the last print
         for i in range(1, games + 1):
-            _, points = playGame([strategy, opponent])
-            results.writerow(points)
-            last.append(points)
+            game, points = playGame([strategy, opponent])
+            last.append([*points, game.turn])
+            results.writerow(last[-1])
             for player in (strategy, opponent):
                 player.epsDecay()
             if i % PRINT_EVERY == 0 or i == games:
                 file.flush()
-                means = " - ".join(f"{sum(column) / len(last):.2f}" for column in zip(*last))
-                print(f"seed {seed}, {i} games: points at turn 120 {means}" + (f", eps {strategy.eps:.3f}" if learns else ""), flush=True)
+                own, others, turns = (sum(column) / len(last) for column in zip(*last))
+                print(f"seed {seed}, {i} games: points at turn 120 {own:.2f} - {others:.2f}, {turns:.0f} turns" + (f", eps {strategy.eps:.3f}" if learns else ""), flush=True)
                 last.clear()
             if learns and (i % SAVE_EVERY == 0 or i == games):
                 strategy.save(weightsFolder / f"weights{seed}-{i}.pth")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("strategy", help="FF, GNN or RGCN, also followed by -hier; a file with the weights to start from; random or heuristic to have a term of comparison")
+    parser.add_argument("strategy", help="TD; FF, GNN or RGCN, also followed by -hier; a file with the weights to start from; random or heuristic to have a term of comparison")
     parser.add_argument("--opponent", default="random", help="random (default), heuristic, a file with the weights or self")
     parser.add_argument("--name", help="the folder of the results (default: <strategy>-vs-<opponent>)")
     parser.add_argument("--seeds", type=int, default=3)

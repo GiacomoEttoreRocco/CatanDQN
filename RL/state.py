@@ -15,23 +15,22 @@ STATE_PARTS = [PLACES * PLACE_FEATURES, len(EDGES), PLAYER_FEATURES]
 
 def encode(player):
     game = player.game
-    features = fixedFeatures(game.board).copy()
-    for place in game.board.places:
-        if place.owner is not None:
-            features[place.id * PLACE_FEATURES] = place.level if place.owner is player else -place.level
+    features = fixedFeatures(game.board.places).copy()
+    for place, (owner, level) in game.board.buildings.items():
+        features[place * PLACE_FEATURES] = level if owner == player.id else -level
     if game.board.robber.resource != "desert":
         for place in game.board.robber.places:
             features[place.id * PLACE_FEATURES + 3 + 3 * producingTiles(place).index(game.board.robber)] = 1
-    features += [-1 if owner is None else int(owner is player) for owner in game.board.streets.values()]
+    features += [-1 if owner is None else int(owner == player.id) for owner in game.board.streets.values()]
     features += [player.points, player.boughtCards, player.usedKnights, *(player.resources[resource] for resource in RESOURCE_IDS),
                  sum(opponent.resourceCount() for opponent in game.players if opponent is not player), int(game.diceRolled)]
     return torch.tensor([features], dtype=torch.float)
 
 @lru_cache(maxsize=4)
-def fixedFeatures(board):
+def fixedFeatures(places):
     """The part of the places that never changes during a game, with zeros instead of owners and robber"""
     features = []
-    for place in board.places:
+    for place in places:
         tiles = [[RESOURCE_IDS[tile.resource], tile.number, 0] for tile in producingTiles(place)]
         tiles += [[0, 0, 0]] * (3 - len(tiles))
         features += [0, *(feature for tile in tiles for feature in tile), HARBOR_IDS[place.harbor]]
