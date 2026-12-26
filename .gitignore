@@ -1,12 +1,8 @@
 __pycache__/
 .idea/
 .vscode
-AI/__pycache__/
-Classes/__pycache__/
-Graphics/__pycache__/
-json/
 plots/
 
 # Model weights
+Weights/
 *.pth
-weights[0-9]*-[0-9]*000

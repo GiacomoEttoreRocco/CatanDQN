@@ -1,36 +1,32 @@
-import Classes as c
-from Classes.Strategy.RanPlayer import RandomPlayer
-from Command import commands
+from unittest import mock
 
-def board():
-    return c.Board.Board()
-
-def bank():
-    return c.Bank.Bank()
+from Catan.game import Game, Move
 
 def newGame(nPlayers=2):
-    board().reset()
-    bank().reset()
-    game = c.Game.Game(nPlayers)
-    for player in game.players:
-        player.strategy = RandomPlayer()
+    """A game without the initial positions: the tests place what they need"""
+    game = Game(nPlayers)
+    game.forced.clear()
     return game
 
 def newGameWithDesertOn(tile):
     game = newGame()
-    while board().tiles[tile].resource != "desert":
+    while game.board.tiles[tile].resource != "desert":
         game = newGame()
     return game
 
-def placeColony(player, place):
-    commands.PlaceInitialColonyCommand(player, board().places[place]).execute()
+def placeColonies(player, *places):
+    for place in places:
+        player.game.placeColony(player, player.game.board.places[place])
 
 def placeStreets(player, *edges):
     for edge in edges:
-        commands.PlaceFreeStreetCommand(player, edge).execute()
-        commands.CheckLongestStreetCommand(player.game).execute()
+        assert player.game.board.streets[edge] is None
+        player.game.placeStreet(player, edge)
 
 def give(player, **resources):
     for resource, amount in resources.items():
-        for _ in range(amount):
-            commands.BankGiveResourceCommand(player, resource).execute()
+        player.game.give(player, resource, amount)
+
+def roll(game, number):
+    with mock.patch.object(game.dice, "roll", return_value=number):
+        game.play(Move.RollDice)
